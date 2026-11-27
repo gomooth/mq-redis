@@ -380,7 +380,7 @@ func TestProducer_ShutdownBeforeStart(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -395,7 +395,7 @@ func TestProducer_WithCustomRedisConfig(t *testing.T) {
 	defer mr.Close()
 
 	opts := &redis.Options{Addr: mr.Addr()}
-	producer := NewProducer(mr.Addr(), WithProducerRedisConfig(opts))
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()}, WithProducerRedisConfig(opts))
 
 	err := producer.Start(context.Background())
 	require.NoError(t, err)
@@ -411,7 +411,7 @@ func TestProducer_StartAfterShutdown(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	err := producer.Start(context.Background())
 	require.NoError(t, err)
 
@@ -429,7 +429,7 @@ func TestProducer_ProduceCancelledContext(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	err := producer.Start(context.Background())
 	require.NoError(t, err)
 
@@ -450,7 +450,7 @@ func TestProducer_ProduceBatchCancelledContext(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	err := producer.Start(context.Background())
 	require.NoError(t, err)
 
@@ -471,7 +471,7 @@ func TestProducer_ProduceBatchAfterShutdown(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	err := producer.Start(context.Background())
 	require.NoError(t, err)
 

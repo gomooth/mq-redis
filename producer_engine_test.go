@@ -15,7 +15,7 @@ func TestNewProducer(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	assert.NotNil(t, producer)
 }
 
@@ -23,7 +23,7 @@ func TestProducer_StartShutdown(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 
 	err := producer.Start(context.Background())
 	require.NoError(t, err)
@@ -38,7 +38,7 @@ func TestProducer_Produce(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	err := producer.Start(context.Background())
 	require.NoError(t, err)
 
@@ -62,7 +62,7 @@ func TestProducer_ProduceBatch(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	err := producer.Start(context.Background())
 	require.NoError(t, err)
 
@@ -84,7 +84,7 @@ func TestProducer_ProduceBeforeStart(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	err := producer.Produce(context.Background(), "q", []byte("m"))
 	assert.Error(t, err)
 }
@@ -93,7 +93,7 @@ func TestProducer_ProduceAfterShutdown(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	_ = producer.Start(context.Background())
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -108,7 +108,7 @@ func TestProducer_CustomPrefix(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr(), WithProducerQueuePrefix("myq:"))
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()}, WithProducerQueuePrefix("myq:"))
 	err := producer.Start(context.Background())
 	require.NoError(t, err)
 
@@ -130,7 +130,7 @@ func TestProducer_ProduceBatchEmpty(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	_ = producer.Start(context.Background())
 
 	err := producer.ProduceBatch(context.Background(), "q", nil)
@@ -146,7 +146,7 @@ func TestProducer_DoubleStart(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(mr.Addr())
+	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
 	err := producer.Start(context.Background())
 	require.NoError(t, err)
 

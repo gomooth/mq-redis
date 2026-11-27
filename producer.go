@@ -6,16 +6,24 @@ import (
 	"github.com/gomooth/mq/types"
 )
 
-// NewProducer 创建生产者实例
-func NewProducer(addr string, opts ...ProducerOption) types.IProducer {
-	cfg := producerConfig{
+// ProducerConfig redis 生产者装配参数。
+type ProducerConfig struct {
+	Addr     string
+	Password string
+	DB       int
+}
+
+// NewProducer 创建生产者实例（空 Addr 由引擎启动报错；装配侧守门由模板
+// mqhelper 的 engine 显式必填承担）。
+func NewProducer(cfg ProducerConfig, opts ...ProducerOption) types.IProducer {
+	pc := producerConfig{
 		queuePrefix: "queue:",
 	}
 	for _, opt := range opts {
-		opt(&cfg)
+		opt(&pc)
 	}
 
-	engine := newProducerEngine(addr, &cfg)
+	engine := newProducerEngine(cfg.Addr, &pc)
 	return &producerImpl{engine: engine}
 }
 
