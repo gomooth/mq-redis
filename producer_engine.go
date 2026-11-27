@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/gomooth/pkg/framework/telemetry"
-	"github.com/gomooth/pkg/framework/xcode"
+	"github.com/gomooth/framework/telemetry"
+	"github.com/gomooth/framework/xcode"
 	"github.com/gomooth/mq/engine"
 	"github.com/gomooth/mq/metrics"
 	mqtraceutil "github.com/gomooth/mq/traceutil"

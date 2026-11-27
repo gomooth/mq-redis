@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/gomooth/pkg/framework/retry"
+	"github.com/gomooth/framework/retry"
 	"github.com/gomooth/mq/types"
 	"github.com/redis/go-redis/v9"
 )
