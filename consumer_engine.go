@@ -49,12 +49,9 @@ func newConsumerEngine(addr string, cfg *consumerConfig) *consumerEngine {
 		logger = slog.Default()
 	}
 
-	m := metrics.NewConsumerMetrics("redis")
-
 	eng := &consumerEngine{
 		Base: engine.Base{
 			Logger:       logger,
-			Metrics:      m,
 			PanicHandler: cfg.panicHandler,
 		},
 		addr: addr,
@@ -120,7 +117,8 @@ func (e *consumerEngine) createRegistration(queueName string, handler types.IHan
 	}
 
 	intLogger := logutil.NewSlogLogger(e.Logger)
-	m := e.Metrics.(*metrics.ConsumerMetrics)
+	// per-registration 指标实例（topic 维度）；redis 无 group 概念，group 恒传空串
+	m := metrics.NewConsumerMetrics("redis", "")
 
 	// 注入默认 failedHandler（若用户未设置）
 	failedHandler := e.opt.failedHandler

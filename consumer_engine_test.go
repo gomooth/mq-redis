@@ -3,6 +3,7 @@ package redis
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -215,4 +216,73 @@ func TestConsumer_FailedHandler(t *testing.T) {
 func miniredisClientForEngine(t *testing.T, mr *miniredis.Miniredis) *redis.Client {
 	t.Helper()
 	return redis.NewClient(&redis.Options{Addr: mr.Addr()})
+}
+
+func TestConsumer_EngineMetricsUnset(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	eng := NewConsumer(mr.Addr(),
+		WithConsumer("q-engine-metrics", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
+			return nil
+		})),
+	).(*consumerEngine)
+
+	// 引擎级不再挂接 ConsumerMetrics（Base.Metrics 字段保留给 producer 路径使用）
+	assert.Nil(t, eng.Metrics)
+}
+
+func TestConsumer_PerRegistrationMetrics(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	handler := types.FuncHandler(func(ctx context.Context, msg types.Message) error {
+		return nil
+	})
+
+	t.Run("sync mode", func(t *testing.T) {
+		eng := NewConsumer(mr.Addr(),
+			WithConsumer("q-sync-1", handler),
+			WithConsumer("q-sync-2", handler),
+		).(*consumerEngine)
+		require.Len(t, eng.registrations, 2)
+
+		first := registrationMetricsPtr(t, eng.registrations[0].strategy)
+		second := registrationMetricsPtr(t, eng.registrations[1].strategy)
+		require.NotZero(t, first, "每个注册应持有非 nil 的 ConsumerMetrics 实例")
+		require.NotZero(t, second, "每个注册应持有非 nil 的 ConsumerMetrics 实例")
+		assert.NotEqual(t, first, second, "两个注册应持有各自独立的 ConsumerMetrics 实例")
+	})
+
+	t.Run("requeue mode", func(t *testing.T) {
+		eng := NewConsumer(mr.Addr(),
+			WithRetryMode(types.RetryModeRequeue),
+			WithConsumer("q-requeue-1", handler),
+			WithConsumer("q-requeue-2", handler),
+		).(*consumerEngine)
+		require.Len(t, eng.registrations, 2)
+
+		first := registrationMetricsPtr(t, eng.registrations[0].strategy)
+		second := registrationMetricsPtr(t, eng.registrations[1].strategy)
+		require.NotZero(t, first, "每个注册应持有非 nil 的 ConsumerMetrics 实例")
+		require.NotZero(t, second, "每个注册应持有非 nil 的 ConsumerMetrics 实例")
+		assert.NotEqual(t, first, second, "两个注册应持有各自独立的 ConsumerMetrics 实例")
+	})
+}
+
+// registrationMetricsPtr 白盒读取注册策略内部持有的 ConsumerMetrics 实例指针。
+// 内核策略（mq/retry）的 cfg 未导出，无法直接取到 Metrics 实例，
+// 这里仅用 reflect 比对实例同一性（per-registration 接线的核心断言）。
+func registrationMetricsPtr(t *testing.T, s retryStrategy) uintptr {
+	t.Helper()
+
+	inner := reflect.ValueOf(s).Elem().FieldByName("inner")
+	require.True(t, inner.IsValid() && inner.Kind() == reflect.Ptr && !inner.IsNil(),
+		"策略包装应持有内核策略 inner")
+	cfg := inner.Elem().FieldByName("cfg")
+	require.True(t, cfg.IsValid(), "内核策略应持有 cfg 字段")
+	m := cfg.FieldByName("Metrics")
+	require.True(t, m.IsValid() && m.Kind() == reflect.Ptr,
+		"cfg.Metrics 应为 *metrics.ConsumerMetrics")
+	return m.Pointer()
 }
