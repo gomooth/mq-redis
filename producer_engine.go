@@ -8,11 +8,11 @@ import (
 
 	"github.com/gomooth/framework/telemetry"
 	"github.com/gomooth/framework/xcode"
+	"github.com/gomooth/mq-redis/internal"
 	"github.com/gomooth/mq/engine"
 	"github.com/gomooth/mq/metrics"
 	mqtraceutil "github.com/gomooth/mq/traceutil"
 	"github.com/gomooth/mq/types"
-	"github.com/gomooth/mq-redis/internal"
 	"github.com/gomooth/xerror"
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel/attribute"
@@ -127,13 +127,13 @@ func (e *producerEngine) Produce(ctx context.Context, queue string, message []by
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
 		if m, ok := e.Metrics.(*metrics.ProducerMetrics); ok && m != nil {
-			m.OnError()
+			m.OnError(queue)
 		}
 		return xerror.WrapWithXCode(err, xcode.ErrMQPublish)
 	}
 
 	if m, ok := e.Metrics.(*metrics.ProducerMetrics); ok && m != nil {
-		m.OnProduce(1)
+		m.OnProduce(queue, 1)
 	}
 	span.SetStatus(codes.Ok, "")
 	return nil
@@ -182,13 +182,13 @@ func (e *producerEngine) ProduceBatch(ctx context.Context, queue string, message
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
 		if m, ok := e.Metrics.(*metrics.ProducerMetrics); ok && m != nil {
-			m.OnError()
+			m.OnError(queue)
 		}
 		return xerror.WrapWithXCode(err, xcode.ErrMQPublish)
 	}
 
 	if m, ok := e.Metrics.(*metrics.ProducerMetrics); ok && m != nil {
-		m.OnProduce(len(messages))
+		m.OnProduce(queue, len(messages))
 	}
 	span.SetStatus(codes.Ok, "")
 	return nil

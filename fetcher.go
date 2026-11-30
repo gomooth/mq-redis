@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/gomooth/mq/consume"
 	"github.com/gomooth/mq-redis/internal"
+	"github.com/gomooth/mq/consume"
 	"github.com/redis/go-redis/v9"
 )
 

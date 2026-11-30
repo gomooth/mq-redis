@@ -10,12 +10,12 @@ import (
 	"github.com/gomooth/framework/retry"
 	"github.com/gomooth/framework/telemetry"
 	"github.com/gomooth/framework/xcode"
+	"github.com/gomooth/mq-redis/internal"
 	"github.com/gomooth/mq/consume"
 	"github.com/gomooth/mq/engine"
 	"github.com/gomooth/mq/logutil"
 	"github.com/gomooth/mq/metrics"
 	"github.com/gomooth/mq/types"
-	"github.com/gomooth/mq-redis/internal"
 	"github.com/gomooth/xerror"
 	"github.com/redis/go-redis/v9"
 )

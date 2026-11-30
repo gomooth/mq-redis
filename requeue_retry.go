@@ -7,9 +7,9 @@ import (
 
 	"github.com/gomooth/framework/retry"
 	"github.com/gomooth/mq/attempt_tracker"
-	mqretry "github.com/gomooth/mq/retry"
 	"github.com/gomooth/mq/logutil"
 	"github.com/gomooth/mq/metrics"
+	mqretry "github.com/gomooth/mq/retry"
 	"github.com/gomooth/mq/types"
 	"github.com/redis/go-redis/v9"
 )
@@ -50,6 +50,11 @@ func newRequeueRetryStrategy(
 			Requeue:  requeueFn,
 		}),
 	}
+}
+
+// Metrics 暴露内核策略持有的消费者指标实例（per-registration 接线白盒断言用）。
+func (s *requeueRetryStrategy) Metrics() *metrics.ConsumerMetrics {
+	return s.inner.Metrics()
 }
 
 func (s *requeueRetryStrategy) SetFailedHandler(fn types.FailedHandlerFunc) {
