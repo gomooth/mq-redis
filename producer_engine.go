@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/gomooth/framework/telemetry"
-	"github.com/gomooth/framework/xcode"
+	"github.com/gomooth/mq"
 	"github.com/gomooth/mq-redis/internal"
 	"github.com/gomooth/mq/engine"
 	"github.com/gomooth/mq/metrics"
@@ -52,7 +52,7 @@ func (e *producerEngine) Start(ctx context.Context) error {
 		if e.State.Load() == engine.Running {
 			return nil
 		}
-		return xerror.NewXCode(xcode.ErrMQPublish, "producer already closed")
+		return xerror.NewXCode(mq.ErrMQPublish, "producer already closed")
 	}
 
 	opts := e.opt.redisOptions
@@ -64,7 +64,7 @@ func (e *producerEngine) Start(ctx context.Context) error {
 	client := redis.NewClient(opts)
 	if err := client.Ping(ctx).Err(); err != nil {
 		e.State.Store(engine.Idle)
-		return xerror.WrapWithXCode(err, xcode.ErrMQPublish)
+		return xerror.WrapWithXCode(err, mq.ErrMQPublish)
 	}
 
 	e.mu.Lock()
@@ -95,7 +95,7 @@ func (e *producerEngine) Shutdown(ctx context.Context) error {
 
 func (e *producerEngine) Produce(ctx context.Context, queue string, message []byte, opts ...types.ProduceOption) error {
 	if err := ctx.Err(); err != nil {
-		return xerror.WrapWithXCode(err, xcode.ErrMQPublish)
+		return xerror.WrapWithXCode(err, mq.ErrMQPublish)
 	}
 
 	// Create producer Span
@@ -119,7 +119,7 @@ func (e *producerEngine) Produce(ctx context.Context, queue string, message []by
 	if client == nil {
 		span.RecordError(fmt.Errorf("producer not connected"))
 		span.SetStatus(codes.Error, "producer not connected")
-		return xerror.NewXCode(xcode.ErrMQPublish, "producer not connected")
+		return xerror.NewXCode(mq.ErrMQPublish, "producer not connected")
 	}
 
 	queueKey := fmt.Sprintf("%s%s", e.opt.queuePrefix, queue)
@@ -129,7 +129,7 @@ func (e *producerEngine) Produce(ctx context.Context, queue string, message []by
 		if m, ok := e.Metrics.(*metrics.ProducerMetrics); ok && m != nil {
 			m.OnError(queue)
 		}
-		return xerror.WrapWithXCode(err, xcode.ErrMQPublish)
+		return xerror.WrapWithXCode(err, mq.ErrMQPublish)
 	}
 
 	if m, ok := e.Metrics.(*metrics.ProducerMetrics); ok && m != nil {
@@ -141,11 +141,11 @@ func (e *producerEngine) Produce(ctx context.Context, queue string, message []by
 
 func (e *producerEngine) ProduceBatch(ctx context.Context, queue string, messages [][]byte, opts ...types.ProduceOption) error {
 	if len(messages) == 0 {
-		return xerror.NewXCode(xcode.ErrMQPublish, "no messages")
+		return xerror.NewXCode(mq.ErrMQPublish, "no messages")
 	}
 
 	if err := ctx.Err(); err != nil {
-		return xerror.WrapWithXCode(err, xcode.ErrMQPublish)
+		return xerror.WrapWithXCode(err, mq.ErrMQPublish)
 	}
 
 	// Create producer Span
@@ -167,7 +167,7 @@ func (e *producerEngine) ProduceBatch(ctx context.Context, queue string, message
 	if client == nil {
 		span.RecordError(fmt.Errorf("producer not connected"))
 		span.SetStatus(codes.Error, "producer not connected")
-		return xerror.NewXCode(xcode.ErrMQPublish, "producer not connected")
+		return xerror.NewXCode(mq.ErrMQPublish, "producer not connected")
 	}
 
 	queueKey := fmt.Sprintf("%s%s", e.opt.queuePrefix, queue)
@@ -184,7 +184,7 @@ func (e *producerEngine) ProduceBatch(ctx context.Context, queue string, message
 		if m, ok := e.Metrics.(*metrics.ProducerMetrics); ok && m != nil {
 			m.OnError(queue)
 		}
-		return xerror.WrapWithXCode(err, xcode.ErrMQPublish)
+		return xerror.WrapWithXCode(err, mq.ErrMQPublish)
 	}
 
 	if m, ok := e.Metrics.(*metrics.ProducerMetrics); ok && m != nil {

@@ -9,7 +9,7 @@ import (
 
 	"github.com/gomooth/framework/retry"
 	"github.com/gomooth/framework/telemetry"
-	"github.com/gomooth/framework/xcode"
+	"github.com/gomooth/mq"
 	"github.com/gomooth/mq-redis/internal"
 	"github.com/gomooth/mq/consume"
 	"github.com/gomooth/mq/engine"
@@ -71,13 +71,13 @@ func (e *consumerEngine) Register(queue string, handler types.IHandler, opts ...
 	defer e.regMu.Unlock()
 
 	if e.State.Load() != engine.Idle {
-		return xerror.NewXCode(xcode.ErrMQConsume, "cannot register after consumer started")
+		return xerror.NewXCode(mq.ErrMQConsume, "cannot register after consumer started")
 	}
 
 	// 解析选项，Redis 不支持 WithGroup
 	cfg := types.ApplyRegisterOptions(opts)
 	if cfg.Group != "" {
-		return xerror.NewXCode(xcode.ErrMQConsume, "redis does not support WithGroup option")
+		return xerror.NewXCode(mq.ErrMQConsume, "redis does not support WithGroup option")
 	}
 
 	e.createRegistration(queue, handler)
@@ -158,7 +158,7 @@ func (e *consumerEngine) Start(ctx context.Context) error {
 		if e.State.Load() == engine.Running {
 			return nil
 		}
-		return xerror.NewXCode(xcode.ErrMQConsume, "consumer already closed")
+		return xerror.NewXCode(mq.ErrMQConsume, "consumer already closed")
 	}
 
 	engineCtx, cancel := context.WithCancel(ctx)
@@ -172,7 +172,7 @@ func (e *consumerEngine) Start(ctx context.Context) error {
 	if len(regs) == 0 {
 		cancel()
 		e.State.Store(engine.Idle)
-		return xerror.NewXCode(xcode.ErrMQConsume, "no consumers registered")
+		return xerror.NewXCode(mq.ErrMQConsume, "no consumers registered")
 	}
 
 	// 验证连接
@@ -180,7 +180,7 @@ func (e *consumerEngine) Start(ctx context.Context) error {
 		if err := reg.client.Ping(ctx).Err(); err != nil {
 			cancel()
 			e.State.Store(engine.Idle)
-			return xerror.WrapWithXCode(err, xcode.ErrMQConsume)
+			return xerror.WrapWithXCode(err, mq.ErrMQConsume)
 		}
 	}
 
