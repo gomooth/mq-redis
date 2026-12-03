@@ -91,7 +91,7 @@ func TestConsumer_RegisterAfterStart(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("q1", types.FuncHandler(func(ctx context.Context, msg types.Message) error { return nil })),
 		WithEmptyQueueSleep(50*time.Millisecond),
 		WithConsumerLogger(logger),
@@ -114,7 +114,7 @@ func TestConsumer_RegisterBeforeStart(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("q1", types.FuncHandler(func(ctx context.Context, msg types.Message) error { return nil })),
 		WithEmptyQueueSleep(50*time.Millisecond),
 	)
@@ -138,7 +138,7 @@ func TestConsumer_RegisterEmptyQueueName(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumerLogger(logger),
 	)
 
@@ -156,7 +156,7 @@ func TestConsumer_RegisterNilHandler(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumerLogger(logger),
 	)
 
@@ -173,7 +173,7 @@ func TestConsumer_ShutdownBeforeStart(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("q", types.FuncHandler(func(ctx context.Context, msg types.Message) error { return nil })),
 		WithEmptyQueueSleep(50*time.Millisecond),
 	)
@@ -191,7 +191,7 @@ func TestConsumer_StartAfterShutdown(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("q", types.FuncHandler(func(ctx context.Context, msg types.Message) error { return nil })),
 		WithEmptyQueueSleep(50*time.Millisecond),
 	)
@@ -216,7 +216,7 @@ func TestConsumer_RequeueRetry(t *testing.T) {
 
 	var handleAttempts atomic.Int32
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("requeue-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			n := handleAttempts.Add(1)
 			if n < 2 {
@@ -317,7 +317,7 @@ func TestConsumer_WithCustomRedisConfig(t *testing.T) {
 	defer mr.Close()
 
 	opts := &redis.Options{Addr: mr.Addr()}
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("q", types.FuncHandler(func(ctx context.Context, msg types.Message) error { return nil })),
 		WithEmptyQueueSleep(50*time.Millisecond),
 		WithConsumerRedisConfig(opts),
@@ -339,7 +339,7 @@ func TestConsumer_WithPanicHandler(t *testing.T) {
 
 	var panicVal atomic.Value
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("panic-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			panic("test panic")
 		})),
@@ -380,11 +380,12 @@ func TestProducer_ShutdownBeforeStart(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := producer.Shutdown(shutdownCtx)
+	err = producer.Shutdown(shutdownCtx)
 	assert.NoError(t, err)
 }
 
@@ -395,9 +396,10 @@ func TestProducer_WithCustomRedisConfig(t *testing.T) {
 	defer mr.Close()
 
 	opts := &redis.Options{Addr: mr.Addr()}
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()}, WithProducerRedisConfig(opts))
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()}, WithProducerRedisConfig(opts))
+	require.NoError(t, err)
 
-	err := producer.Start(context.Background())
+	err = producer.Start(context.Background())
 	require.NoError(t, err)
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -411,8 +413,9 @@ func TestProducer_StartAfterShutdown(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
-	err := producer.Start(context.Background())
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
+	err = producer.Start(context.Background())
 	require.NoError(t, err)
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -429,8 +432,9 @@ func TestProducer_ProduceCancelledContext(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
-	err := producer.Start(context.Background())
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
+	err = producer.Start(context.Background())
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -450,8 +454,9 @@ func TestProducer_ProduceBatchCancelledContext(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
-	err := producer.Start(context.Background())
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
+	err = producer.Start(context.Background())
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -471,8 +476,9 @@ func TestProducer_ProduceBatchAfterShutdown(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
-	err := producer.Start(context.Background())
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
+	err = producer.Start(context.Background())
 	require.NoError(t, err)
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -491,7 +497,7 @@ func TestConsumer_WithHandlerTimeout(t *testing.T) {
 
 	var consumed atomic.Int32
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("timeout-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			consumed.Add(1)
 			// Simulate slow handler that will be cancelled by timeout

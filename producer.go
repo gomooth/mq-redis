@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gomooth/mq/types"
 )
@@ -13,9 +14,11 @@ type ProducerConfig struct {
 	DB       int
 }
 
-// NewProducer 创建生产者实例（空 Addr 由引擎启动报错；装配侧守门由模板
-// mqhelper 的 engine 显式必填承担）。
-func NewProducer(cfg ProducerConfig, opts ...ProducerOption) types.IProducer {
+// NewProducer 创建生产者实例（空 Addr 构造即报错，不静默延迟到启动）。
+func NewProducer(cfg ProducerConfig, opts ...ProducerOption) (types.IProducer, error) {
+	if cfg.Addr == "" {
+		return nil, errors.New("redis producer addr not configured")
+	}
 	pc := producerConfig{
 		queuePrefix: "queue:",
 	}
@@ -24,7 +27,7 @@ func NewProducer(cfg ProducerConfig, opts ...ProducerOption) types.IProducer {
 	}
 
 	engine := newProducerEngine(cfg.Addr, &pc)
-	return &producerImpl{engine: engine}
+	return &producerImpl{engine: engine}, nil
 }
 
 // producerImpl 生产者实现，包装 producerEngine 并实现 IProducer 接口

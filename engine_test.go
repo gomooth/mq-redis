@@ -89,3 +89,23 @@ func miniredisRunT(t *testing.T) *miniredis.Miniredis {
 	t.Helper()
 	return miniredis.RunT(t)
 }
+
+// ---------------------------------------------------------------------------
+// 构造面归一：NewConsumer opts-only（WithAddr）+ NewProducer 构造校验
+// ---------------------------------------------------------------------------
+
+// TestNewProducer_EmptyAddrError 空 Addr 构造即报错（不静默延迟到启动）
+func TestNewProducer_EmptyAddrError(t *testing.T) {
+	_, err := NewProducer(ProducerConfig{})
+	assert.Error(t, err, "空 Addr 应构造报错")
+	assert.Contains(t, err.Error(), "addr")
+}
+
+// TestNewConsumer_WithAddrForm opts-only 形态构造（addr 经 WithAddr）
+func TestNewConsumer_WithAddrForm(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	eng := NewConsumer(WithAddr(mr.Addr())).(*consumerEngine)
+	assert.Equal(t, mr.Addr(), eng.addr)
+}

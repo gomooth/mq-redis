@@ -19,7 +19,8 @@ func TestNewProducer(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
 	assert.NotNil(t, producer)
 }
 
@@ -27,9 +28,10 @@ func TestProducer_StartShutdown(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
 
-	err := producer.Start(context.Background())
+	err = producer.Start(context.Background())
 	require.NoError(t, err)
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -42,8 +44,9 @@ func TestProducer_Produce(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
-	err := producer.Start(context.Background())
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
+	err = producer.Start(context.Background())
 	require.NoError(t, err)
 
 	ctx := context.Background()
@@ -66,8 +69,9 @@ func TestProducer_ProduceBatch(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
-	err := producer.Start(context.Background())
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
+	err = producer.Start(context.Background())
 	require.NoError(t, err)
 
 	ctx := context.Background()
@@ -88,8 +92,9 @@ func TestProducer_ProduceBeforeStart(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
-	err := producer.Produce(context.Background(), "q", []byte("m"))
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
+	err = producer.Produce(context.Background(), "q", []byte("m"))
 	assert.Error(t, err)
 }
 
@@ -97,14 +102,15 @@ func TestProducer_ProduceAfterShutdown(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
 	_ = producer.Start(context.Background())
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = producer.Shutdown(shutdownCtx)
 
-	err := producer.Produce(context.Background(), "q", []byte("m"))
+	err = producer.Produce(context.Background(), "q", []byte("m"))
 	assert.Error(t, err)
 }
 
@@ -112,8 +118,9 @@ func TestProducer_CustomPrefix(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()}, WithProducerQueuePrefix("myq:"))
-	err := producer.Start(context.Background())
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()}, WithProducerQueuePrefix("myq:"))
+	require.NoError(t, err)
+	err = producer.Start(context.Background())
 	require.NoError(t, err)
 
 	ctx := context.Background()
@@ -134,10 +141,11 @@ func TestProducer_ProduceBatchEmpty(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
 	_ = producer.Start(context.Background())
 
-	err := producer.ProduceBatch(context.Background(), "q", nil)
+	err = producer.ProduceBatch(context.Background(), "q", nil)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "no messages")
 
@@ -150,8 +158,9 @@ func TestProducer_DoubleStart(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
-	err := producer.Start(context.Background())
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
+	err = producer.Start(context.Background())
 	require.NoError(t, err)
 
 	err = producer.Start(context.Background())
@@ -214,7 +223,8 @@ func TestProducer_TopicMetrics(t *testing.T) {
 	reader := newProducerReader(t)
 	mr := miniredis.RunT(t)
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
 	require.NoError(t, producer.Start(context.Background()))
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -239,13 +249,14 @@ func TestProducer_ErrorTopicMetrics(t *testing.T) {
 	reader := newProducerReader(t)
 	mr := miniredis.RunT(t)
 
-	producer := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	producer, err := NewProducer(ProducerConfig{Addr: mr.Addr()})
+	require.NoError(t, err)
 	require.NoError(t, producer.Start(context.Background()))
 	mr.Close() // 连接目标消失，触发发布失败
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	err := producer.Produce(ctx, "orders", []byte("a"))
+	err = producer.Produce(ctx, "orders", []byte("a"))
 	require.Error(t, err)
 
 	rm := collectProducerMetrics(t, reader)

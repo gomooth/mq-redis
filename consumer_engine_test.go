@@ -22,7 +22,7 @@ func TestNewConsumer(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("test-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			return nil
 		})),
@@ -37,7 +37,7 @@ func TestConsumer_StartShutdown(t *testing.T) {
 
 	var consumed atomic.Int32
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("test-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			consumed.Add(1)
 			return nil
@@ -74,7 +74,7 @@ func TestConsumer_NoRegistrations(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	consumer := NewConsumer(mr.Addr())
+	consumer := NewConsumer(WithAddr(mr.Addr()))
 	err := consumer.Start(context.Background())
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "no consumers registered")
@@ -84,7 +84,7 @@ func TestConsumer_DoubleStart(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("q", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			return nil
 		})),
@@ -106,7 +106,7 @@ func TestConsumer_HealthCheck(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("q", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			return nil
 		})),
@@ -138,7 +138,7 @@ func TestConsumer_SyncRetry(t *testing.T) {
 
 	var handleAttempts atomic.Int32
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("retry-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			n := handleAttempts.Add(1)
 			if n < 3 {
@@ -181,7 +181,7 @@ func TestConsumer_FailedHandler(t *testing.T) {
 
 	var failedCalled atomic.Int32
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("fail-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			return errors.New("always fail")
 		})),
@@ -224,7 +224,7 @@ func TestConsumer_EngineMetricsUnset(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
 
-	eng := NewConsumer(mr.Addr(),
+	eng := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("q-engine-metrics", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			return nil
 		})),
@@ -243,7 +243,7 @@ func TestConsumer_PerRegistrationMetrics(t *testing.T) {
 	})
 
 	t.Run("sync mode", func(t *testing.T) {
-		eng := NewConsumer(mr.Addr(),
+		eng := NewConsumer(WithAddr(mr.Addr()),
 			WithConsumer("q-sync-1", handler),
 			WithConsumer("q-sync-2", handler),
 		).(*consumerEngine)
@@ -255,7 +255,7 @@ func TestConsumer_PerRegistrationMetrics(t *testing.T) {
 	})
 
 	t.Run("requeue mode", func(t *testing.T) {
-		eng := NewConsumer(mr.Addr(),
+		eng := NewConsumer(WithAddr(mr.Addr()),
 			WithRetryMode(types.RetryModeRequeue),
 			WithConsumer("q-requeue-1", handler),
 			WithConsumer("q-requeue-2", handler),
@@ -299,7 +299,7 @@ func TestConsumer_ExactDeliveryCount(t *testing.T) {
 
 	var consumed atomic.Int32
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("count-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			consumed.Add(1)
 			return nil
@@ -338,7 +338,7 @@ func TestConsumer_SamePayloadMessages(t *testing.T) {
 
 	var consumed atomic.Int32
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("same-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			consumed.Add(1)
 			return nil
@@ -373,7 +373,7 @@ func TestConsumer_RequeueModeDeliveryCount(t *testing.T) {
 
 	var attempts atomic.Int32
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("requeue-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			n := attempts.Add(1)
 			if n < 2 {
@@ -415,7 +415,7 @@ func TestConsumer_ShutdownMidProcessKeepsBackup(t *testing.T) {
 	stop := make(chan struct{})
 	var handled atomic.Int32
 
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("keep-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			handled.Add(1)
 			close(started)
@@ -475,7 +475,7 @@ func TestConsumer_SettleFailureKeepsMessageInBackup(t *testing.T) {
 	defer mr.Close()
 
 	handler := &deadFailHandler{}
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("settle-queue", handler),
 		WithEmptyQueueSleep(50*time.Millisecond),
 		WithMaxRetry(0),
@@ -514,7 +514,7 @@ func TestConsumer_GracefulShutdownAcksInflight(t *testing.T) {
 
 	var handled atomic.Int32
 	release := make(chan struct{})
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("graceful-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
 			handled.Add(1)
 			// 模拟短暂在途处理（停机请求到达时消息正在处理）
@@ -562,7 +562,7 @@ func TestConsumer_SettleFailureLoggedToEngineLogger(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
 	handler := &deadFailHandler{}
-	consumer := NewConsumer(mr.Addr(),
+	consumer := NewConsumer(WithAddr(mr.Addr()),
 		WithConsumer("settle-log-queue", handler),
 		WithConsumerLogger(logger),
 		WithEmptyQueueSleep(50*time.Millisecond),

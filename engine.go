@@ -27,6 +27,7 @@ func NewEngine(cfg EngineConfig) (mq.IConsumeServer, error) {
 	}
 
 	opts := []ConsumerOption{
+		WithAddr(cfg.Addr),
 		WithConsumerRedisConfig(&goredis.Options{
 			Addr:     cfg.Addr,
 			Password: cfg.Password,
@@ -37,5 +38,5 @@ func NewEngine(cfg EngineConfig) (mq.IConsumeServer, error) {
 		opts = append(opts, WithFailedHandler(cfg.FailedHandler))
 	}
 
-	return NewConsumer(cfg.Addr, opts...), nil
+	return NewConsumer(opts...), nil
 }

@@ -6,8 +6,9 @@ import (
 	"github.com/gomooth/mq/types"
 )
 
-// NewConsumer 创建消费者服务实例
-func NewConsumer(addr string, opts ...ConsumerOption) types.IConsumeServer {
+// NewConsumer 创建消费者服务实例（地址经 WithAddr 注入，构造面与其他
+// 引擎归一：opts-only）。
+func NewConsumer(opts ...ConsumerOption) types.IConsumeServer {
 	cfg := consumerConfig{
 		maxRetry:        3,
 		emptyQueueSleep: time.Second,
@@ -16,5 +17,5 @@ func NewConsumer(addr string, opts ...ConsumerOption) types.IConsumeServer {
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	return newConsumerEngine(addr, &cfg)
+	return newConsumerEngine(cfg.addr, &cfg)
 }

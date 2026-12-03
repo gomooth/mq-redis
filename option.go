@@ -16,6 +16,7 @@ type ConsumerOption func(*consumerConfig)
 
 // consumerConfig 消费者引擎配置（未导出）
 type consumerConfig struct {
+	addr         string
 	logger       *slog.Logger
 	redisOptions *redis.Options
 
@@ -158,5 +159,13 @@ func WithProducerRedisConfig(opt *redis.Options) ProducerOption {
 func WithProducerQueuePrefix(prefix string) ProducerOption {
 	return func(c *producerConfig) {
 		c.queuePrefix = prefix
+	}
+}
+
+// WithAddr 设置 Redis 服务器地址（NewConsumer opts-only 形态的地址注入
+// 入口；NewEngine 装配路径同此注入）。
+func WithAddr(addr string) ConsumerOption {
+	return func(c *consumerConfig) {
+		c.addr = addr
 	}
 }

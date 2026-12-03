@@ -18,7 +18,7 @@
 ### 生产者
 
 ```go
-producer := redis.NewProducer("localhost:6379")
+producer, err := redis.NewProducer(redis.ProducerConfig{Addr: "localhost:6379"})
 
 mgr := app.NewManager()
 mgr.Register(producer)
@@ -37,7 +37,8 @@ err = producer.ProduceBatch(context.Background(), "orders",
 ### 消费者
 
 ```go
-consumer := redis.NewConsumer("localhost:6379",
+consumer := redis.NewConsumer(
+    redis.WithAddr("localhost:6379"),
     redis.WithConsumer("orders", orderHandler),
     redis.WithMaxRetry(5),
 )
@@ -54,7 +55,7 @@ mgr.MustRun(context.Background())
 ### 创建
 
 ```go
-consumer := redis.NewConsumer(addr string, opts ...ConsumerOption)
+consumer := redis.NewConsumer(append([]redis.ConsumerOption{redis.WithAddr(addr)}, opts...)...)
 ```
 
 ### 配置选项
@@ -78,12 +79,13 @@ consumer := redis.NewConsumer(addr string, opts ...ConsumerOption)
 
 ```go
 // 方式一：预注册（推荐）
-consumer := redis.NewConsumer(addr,
+consumer := redis.NewConsumer(
+    redis.WithAddr(addr),
     redis.WithConsumer("orders", orderHandler),
 )
 
 // 方式二：启动前注册
-consumer := redis.NewConsumer(addr)
+consumer := redis.NewConsumer(redis.WithAddr(addr))
 consumer.Register("orders", orderHandler)
 ```
 
@@ -130,7 +132,8 @@ func (h *OrderHandler) OnDeadLetter(ctx context.Context, queue string, msg []byt
 Handle 失败后在当前循环中立即重试，阻塞该队列的消费。
 
 ```go
-consumer := redis.NewConsumer(addr,
+consumer := redis.NewConsumer(
+    redis.WithAddr(addr),
     redis.WithRetryMode(redis.RetryModeSync),
     redis.WithMaxRetry(3),
 )
@@ -143,7 +146,8 @@ consumer := redis.NewConsumer(addr,
 Handle 失败后将消息 Push 回队列尾部，不阻塞当前消费者。使用 `AttemptTracker`（基于 SHA256）跟踪重试次数，配合退避策略延迟再入队。
 
 ```go
-consumer := redis.NewConsumer(addr,
+consumer := redis.NewConsumer(
+    redis.WithAddr(addr),
     redis.WithRetryMode(redis.RetryModeRequeue),
     redis.WithMaxRetry(3),
 )
@@ -167,7 +171,7 @@ consumer := redis.NewConsumer(addr,
 ### 创建
 
 ```go
-producer := redis.NewProducer(addr string, opts ...ProducerOption)
+producer := redis.NewProducer(cfg ProducerConfig, opts ...ProducerOption) (IProducer, error)
 ```
 
 ### 配置选项
@@ -198,10 +202,11 @@ err := producer.ProduceBatch(ctx, "orders",
 Consumer 和 Producer 均实现 `app.IApp` + `app.HealthChecker`，推荐通过 `app.Manager` 统一管理：
 
 ```go
-consumer := redis.NewConsumer(addr,
+consumer := redis.NewConsumer(
+    redis.WithAddr(addr),
     redis.WithConsumer("orders", orderHandler),
 )
-producer := redis.NewProducer(addr)
+producer, err := redis.NewProducer(redis.ProducerConfig{Addr: addr})
 
 mgr := app.NewManager()
 mgr.Register(producer)
