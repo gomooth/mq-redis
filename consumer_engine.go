@@ -209,22 +209,13 @@ func (e *consumerEngine) Shutdown(ctx context.Context) error {
 		e.CancelFunc()
 	}
 
-	// 关闭 Redis 客户端
 	e.regMu.Lock()
 	regs := make([]queueConsumer, len(e.registrations))
 	copy(regs, e.registrations)
 	e.regMu.Unlock()
 
-	for _, reg := range regs {
-		if reg.client != nil {
-			_ = reg.client.Close()
-		}
-		// 关闭 requeueRetryStrategy 的 AttemptTracker
-		if closer, ok := reg.strategy.(interface{ Close() }); ok {
-			closer.Close()
-		}
-	}
-
+	// 先等在途处理收尾（消费循环退出，含消费完成通知的备份清理），
+	// 再关客户端——先关会让停机窗口内处理完成的消息必然多投一次
 	done := make(chan struct{})
 	go func() {
 		e.WG.Wait()
@@ -236,6 +227,16 @@ func (e *consumerEngine) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 	}
 
+	// 关闭 Redis 客户端与 requeueRetryStrategy 的 AttemptTracker
+	for _, reg := range regs {
+		if reg.client != nil {
+			_ = reg.client.Close()
+		}
+		if closer, ok := reg.strategy.(interface{ Close() }); ok {
+			closer.Close()
+		}
+	}
+
 	e.State.Store(engine.Closed)
 	return nil
 }
@@ -243,9 +244,8 @@ func (e *consumerEngine) Shutdown(ctx context.Context) error {
 // consumeLoop 单个队列的消费循环
 func (e *consumerEngine) consumeLoop(ctx context.Context, qc queueConsumer) {
 	queueKey := fmt.Sprintf("%s%s", e.opt.queuePrefix, qc.queueName)
-	popTimeout := int64(5) // BLMOVE 阻塞 5 秒
 
-	fetcher := newRedisFetcher(qc.client, queueKey, popTimeout)
+	fetcher := newRedisFetcher(qc.client, queueKey)
 
 	cfg := consume.LoopConfig{
 		MQSystem:   "redis",
@@ -253,6 +253,7 @@ func (e *consumerEngine) consumeLoop(ctx context.Context, qc queueConsumer) {
 		EmptySleep: e.opt.emptyQueueSleep,
 		MaxErrors:  maxConsumeErrors,
 		Tracer:     telemetry.Tracer("mq.redis.consumer"),
+		Logger:     e.Logger,
 	}
 
 	consume.ConsumeLoop(ctx, cfg, fetcher, qc.strategy)

@@ -114,3 +114,39 @@ func TestSyncRetryStrategy_HandlerTimeout(t *testing.T) {
 func nilLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
+
+// TestSyncRetryStrategy_DeadLetterFailurePassthrough 包装层必须透传内核
+// 判定：死信安置失败时 OnMessage 返回安置错误（消费未完成）——吞错 shim
+// 回归（耗尽一律返回 nil）会使消费循环误判完成并清理 backup，消息丢失。
+func TestSyncRetryStrategy_DeadLetterFailurePassthrough(t *testing.T) {
+	dlFailErr := errors.New("failedstore down")
+	handler := &deadFailHandler{}
+	// 注入确定的死信错误（deadFailHandler 的 OnDeadLetter 返回固定错误）
+	handlerDead := &settleFailHandler{inner: handler, dlErr: dlFailErr}
+
+	strategy := newSyncRetryStrategy(
+		handlerDead,
+		0, // 不重试：首次失败即耗尽
+		&retry.FixedDelay{Wait: time.Millisecond},
+		logutil.NewSlogLogger(nilLogger()),
+		nil,
+	)
+	strategy.SetDeadLetterHandler(handlerDead)
+
+	err := strategy.OnMessage(context.Background(), "test", []byte("hello"))
+	assert.ErrorIs(t, err, dlFailErr, "包装层必须透传安置失败错误")
+}
+
+// settleFailHandler 恒失败 handler + 可指定错误的死信实现（包装层测试注入）
+type settleFailHandler struct {
+	inner *deadFailHandler
+	dlErr error
+}
+
+func (h *settleFailHandler) Handle(ctx context.Context, msg types.Message) error {
+	return h.inner.Handle(ctx, msg)
+}
+
+func (h *settleFailHandler) OnDeadLetter(_ context.Context, _ types.Message, _ error) error {
+	return h.dlErr
+}

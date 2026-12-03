@@ -1,8 +1,10 @@
 package redis
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -274,4 +276,314 @@ func registrationMetrics(t *testing.T, s retryStrategy) *metrics.ConsumerMetrics
 	m := s.Metrics()
 	require.NotNil(t, m, "策略应持有非 nil 的 ConsumerMetrics 实例")
 	return m
+}
+
+// ---------------------------------------------------------------------------
+// 投递计数与 backup 协议测试（消费完成判定：成功或耗尽安置后移除 backup）
+// ---------------------------------------------------------------------------
+
+// waitHandlerCount 轮询等待 handler 调用数达到目标（上限 maxWait）
+func waitHandlerCount(counter *atomic.Int32, target int32, maxWait time.Duration) bool {
+	deadline := time.Now().Add(maxWait)
+	for counter.Load() < target && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	return counter.Load() >= target
+}
+
+// TestConsumer_ExactDeliveryCount 三条消息恰好三次投递：
+// 处理成功后消息必须从 backup 移除，不得再次投递。
+func TestConsumer_ExactDeliveryCount(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	var consumed atomic.Int32
+
+	consumer := NewConsumer(mr.Addr(),
+		WithConsumer("count-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
+			consumed.Add(1)
+			return nil
+		})),
+		WithEmptyQueueSleep(50*time.Millisecond),
+		WithMaxRetry(0),
+	)
+
+	ctx := context.Background()
+	require.NoError(t, consumer.Start(ctx))
+
+	client := miniredisClientForEngine(t, mr)
+	require.NoError(t, client.LPush(ctx, "queue:count-queue", "msg-1", "msg-2", "msg-3").Err())
+
+	require.True(t, waitHandlerCount(&consumed, 3, 3*time.Second),
+		"应消费全部三条消息，实际 %d", consumed.Load())
+
+	// 让潜在的重复投递（backup 未清理）发生：等 4 个空轮询周期
+	time.Sleep(4 * 50 * time.Millisecond)
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, consumer.Shutdown(shutdownCtx))
+
+	assert.Equal(t, int32(3), consumed.Load(), "三条消息应恰好三次投递，不得重复")
+	backupLen, err := client.LLen(ctx, "queue:count-queue_backup").Result()
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), backupLen, "消费完成后 backup 应清空")
+}
+
+// TestConsumer_SamePayloadMessages 相同内容的两条消息各投递一次：
+// LREM 按值删除一个匹配，同值消息计数守恒（幂等消费约定兜底）。
+func TestConsumer_SamePayloadMessages(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	var consumed atomic.Int32
+
+	consumer := NewConsumer(mr.Addr(),
+		WithConsumer("same-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
+			consumed.Add(1)
+			return nil
+		})),
+		WithEmptyQueueSleep(50*time.Millisecond),
+		WithMaxRetry(0),
+	)
+
+	ctx := context.Background()
+	require.NoError(t, consumer.Start(ctx))
+
+	client := miniredisClientForEngine(t, mr)
+	require.NoError(t, client.LPush(ctx, "queue:same-queue", "dup", "dup").Err())
+
+	require.True(t, waitHandlerCount(&consumed, 2, 3*time.Second),
+		"两条消息均应被消费，实际 %d", consumed.Load())
+	time.Sleep(4 * 50 * time.Millisecond)
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, consumer.Shutdown(shutdownCtx))
+
+	assert.Equal(t, int32(2), consumed.Load(), "同内容消息应各自投递一次")
+}
+
+// TestConsumer_RequeueModeDeliveryCount 再入队模式重试不放大投递：
+// 失败消息经 RPush 回主队列重试，成功后两次调用即止（而非 backup 残留导致
+// 的重复计数）。
+func TestConsumer_RequeueModeDeliveryCount(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	var attempts atomic.Int32
+
+	consumer := NewConsumer(mr.Addr(),
+		WithConsumer("requeue-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
+			n := attempts.Add(1)
+			if n < 2 {
+				return errors.New("fail first")
+			}
+			return nil
+		})),
+		WithEmptyQueueSleep(50*time.Millisecond),
+		WithMaxRetry(2),
+		WithBackoff(&retry.FixedDelay{Wait: 10 * time.Millisecond}),
+		WithRetryMode(types.RetryModeRequeue),
+	)
+
+	ctx := context.Background()
+	require.NoError(t, consumer.Start(ctx))
+
+	client := miniredisClientForEngine(t, mr)
+	require.NoError(t, client.LPush(ctx, "queue:requeue-queue", "msg-1").Err())
+
+	require.True(t, waitHandlerCount(&attempts, 2, 3*time.Second),
+		"失败后应经再入队重试成功，实际 %d", attempts.Load())
+	// 再入队消息经 BLMOVE 回 backup，处理完成后应被清理——等待足够周期防双投
+	time.Sleep(6 * 50 * time.Millisecond)
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, consumer.Shutdown(shutdownCtx))
+
+	assert.Equal(t, int32(2), attempts.Load(), "重试一次成功总计两次调用，backup 残留会造成 4 次")
+}
+
+// TestConsumer_ShutdownMidProcessKeepsBackup 处理中途停机：消息保留在
+// backup（未消费完成），重启后会重投——at-least-once 关键路径。
+func TestConsumer_ShutdownMidProcessKeepsBackup(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	started := make(chan struct{})
+	stop := make(chan struct{})
+	var handled atomic.Int32
+
+	consumer := NewConsumer(mr.Addr(),
+		WithConsumer("keep-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
+			handled.Add(1)
+			close(started)
+			<-stop // 阻塞模拟处理中停机
+			return nil
+		})),
+		WithEmptyQueueSleep(50*time.Millisecond),
+		WithMaxRetry(0),
+	)
+
+	ctx := context.Background()
+	require.NoError(t, consumer.Start(ctx))
+
+	client := miniredisClientForEngine(t, mr)
+	require.NoError(t, client.LPush(ctx, "queue:keep-queue", "msg-1").Err())
+
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("消息应进入处理")
+	}
+
+	// 停机等待在途收尾的窗口给短超时：handler 阻塞中，等不到 WG 完成，
+	// 走超时分支关客户端返回（真实停机的 drain 上限即此语义，不必等 5 秒）
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	require.NoError(t, consumer.Shutdown(shutdownCtx))
+	close(stop) // 停机后释放 handler（返回值不构成消费完成）
+
+	backupLen, err := client.LLen(ctx, "queue:keep-queue_backup").Result()
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), backupLen, "处理中途停机消息应保留在 backup 等待重投")
+	assert.Equal(t, int32(1), handled.Load())
+}
+
+// deadFailHandler 恒失败且死信安置恒失败（模拟安置依赖故障，如失败落库不可用）
+type deadFailHandler struct {
+	handlerCalls atomic.Int32
+	settleCalls  atomic.Int32
+}
+
+func (h *deadFailHandler) Handle(_ context.Context, _ types.Message) error {
+	h.handlerCalls.Add(1)
+	return errors.New("always fail")
+}
+
+func (h *deadFailHandler) OnDeadLetter(_ context.Context, _ types.Message, _ error) error {
+	h.settleCalls.Add(1)
+	return errors.New("failedstore down")
+}
+
+// TestConsumer_SettleFailureKeepsMessageInBackup 安置失败持续期间消息保留在
+// backup（非破坏性重投）：安置依赖故障时消息不得从任何队列消失，
+// 恢复后可继续重投——at-least-once 关键路径。
+func TestConsumer_SettleFailureKeepsMessageInBackup(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	handler := &deadFailHandler{}
+	consumer := NewConsumer(mr.Addr(),
+		WithConsumer("settle-queue", handler),
+		WithEmptyQueueSleep(50*time.Millisecond),
+		WithMaxRetry(0),
+	)
+
+	ctx := context.Background()
+	require.NoError(t, consumer.Start(ctx))
+
+	client := miniredisClientForEngine(t, mr)
+	require.NoError(t, client.LPush(ctx, "queue:settle-queue", "msg-1").Err())
+
+	// 安置失败 → 节流 → 重投环路：至少两次投递证明环路活着
+	require.True(t, waitHandlerCount(&handler.handlerCalls, 2, 4*time.Second),
+		"安置失败后应经 backup 重投，实际投递 %d 次", handler.handlerCalls.Load())
+
+	// 持续故障期间（再等两个节流周期）消息必须仍在 backup
+	time.Sleep(2 * time.Second)
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, consumer.Shutdown(shutdownCtx))
+
+	backupLen, err := client.LLen(ctx, "queue:settle-queue_backup").Result()
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), backupLen,
+		"安置失败持续期间消息必须保留在 backup（消费未完成），实际 handler 投递 %d 次",
+		handler.handlerCalls.Load())
+	assert.GreaterOrEqual(t, handler.settleCalls.Load(), int32(2), "安置应被反复尝试")
+}
+
+// TestConsumer_GracefulShutdownAcksInflight 优雅停机窗口内处理完成的
+// 消息应完成 backup 清理（不重投）：停机等待在途处理完成后才关客户端。
+func TestConsumer_GracefulShutdownAcksInflight(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	var handled atomic.Int32
+	release := make(chan struct{})
+	consumer := NewConsumer(mr.Addr(),
+		WithConsumer("graceful-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
+			handled.Add(1)
+			// 模拟短暂在途处理（停机请求到达时消息正在处理）
+			select {
+			case <-release:
+			case <-time.After(300 * time.Millisecond):
+			}
+			return nil
+		})),
+		WithEmptyQueueSleep(50*time.Millisecond),
+		WithMaxRetry(0),
+	)
+
+	ctx := context.Background()
+	require.NoError(t, consumer.Start(ctx))
+
+	client := miniredisClientForEngine(t, mr)
+	require.NoError(t, client.LPush(ctx, "queue:graceful-queue", "msg-1").Err())
+
+	// 等消息进入处理
+	deadline := time.Now().Add(3 * time.Second)
+	for handled.Load() < 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(release)
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, consumer.Shutdown(shutdownCtx))
+
+	backupLen, err := client.LLen(ctx, "queue:graceful-queue_backup").Result()
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), backupLen,
+		"优雅停机应等在途消息完成并清理 backup，否则每次停机固定多投一次")
+	assert.Equal(t, int32(1), handled.Load())
+}
+
+// TestConsumer_SettleFailureLoggedToEngineLogger 引擎配置的 logger 应收到
+// 安置失败 Warn（接线 LoopConfig.Logger，而非落 slog.Default）
+func TestConsumer_SettleFailureLoggedToEngineLogger(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	handler := &deadFailHandler{}
+	consumer := NewConsumer(mr.Addr(),
+		WithConsumer("settle-log-queue", handler),
+		WithConsumerLogger(logger),
+		WithEmptyQueueSleep(50*time.Millisecond),
+		WithMaxRetry(0),
+	)
+
+	ctx := context.Background()
+	require.NoError(t, consumer.Start(ctx))
+
+	client := miniredisClientForEngine(t, mr)
+	require.NoError(t, client.LPush(ctx, "queue:settle-log-queue", "msg-1").Err())
+
+	// 等首次安置失败发生（日志在首个失败后即应出现）
+	deadline := time.Now().Add(4 * time.Second)
+	for handler.settleCalls.Load() < 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, consumer.Shutdown(shutdownCtx))
+
+	assert.Contains(t, logBuf.String(), "settle-log-queue", "引擎 logger 应收到安置失败日志（含队列名）")
 }

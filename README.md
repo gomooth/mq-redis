@@ -4,7 +4,7 @@
 
 ## 特性
 
-- **原子性消费**：使用 Lua 脚本 + BLMOVE 实现 Pop，消息不丢失
+- **原子性消费**：Lua 脚本 + LMOVE 实现 Pop 并写入备份队列，消息消费完成前不丢失
 - **备份机制**：每个队列对应 `backup` 列表，保证处理事务性
 - **双模式重试**：同步阻塞重试 / 再入队重试
 - **死信处理**：重试耗尽后支持自定义死信处理器
@@ -228,10 +228,11 @@ queue:orders_backup ← 备份队列（List）
 
 ### 消费流程
 
-1. `BLMOVE queue:orders queue:orders_backup LEFT RIGHT 5`（原子性 Pop + 备份）
+1. `LMOVE queue:orders queue:orders_backup LEFT RIGHT`（原子性 Pop + 备份；空队列返回 nil，由消费循环空轮询承担等待）
 2. 执行 Handler 处理消息
-3. 处理成功：从 backup 列表移除
-4. 处理失败：根据重试模式决定后续行为
+3. 消费完成（处理成功，或重试耗尽且已安置失败消息）后：`LREM` 从 backup 列表移除该消息
+4. 消费未完成（安置失败或进程停机）：消息保留在 backup（重投读取为非破坏性轮转），下一轮拉取或重启后重投（at-least-once）；backup 头部消息持续安置失败会阻塞后续消息消费（按序取舍）
+5. 处理失败：根据重试模式决定后续行为（再入队模式下消息经主队列重投，backup 同步清理）
 
 ### 指标
 

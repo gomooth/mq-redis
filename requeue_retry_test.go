@@ -136,3 +136,32 @@ func miniredisClient(t *testing.T, mr *miniredis.Miniredis) *redis.Client {
 	t.Helper()
 	return redis.NewClient(&redis.Options{Addr: mr.Addr()})
 }
+
+// TestRequeueRetryStrategy_DeadLetterFailurePassthrough 包装层必须透传内核
+// 判定：耗尽且死信安置失败时 OnMessage 返回安置错误（消费未完成）——
+// 吞错 shim 回归会使消费循环误判完成并清理 backup，消息丢失。
+func TestRequeueRetryStrategy_DeadLetterFailurePassthrough(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+
+	dlFailErr := errors.New("failedstore down")
+	handler := &settleFailHandler{
+		inner: &deadFailHandler{},
+		dlErr: dlFailErr,
+	}
+
+	strategy := newRequeueRetryStrategy(
+		handler,
+		0, // 不重试：首次失败即耗尽
+		&retry.FixedDelay{Wait: time.Millisecond},
+		client,
+		"queue:",
+		logutil.NewSlogLogger(nilLogger()),
+		nil,
+	)
+	strategy.SetDeadLetterHandler(handler)
+
+	err := strategy.OnMessage(context.Background(), "test", []byte("hello"))
+	assert.ErrorIs(t, err, dlFailErr, "包装层必须透传安置失败错误")
+}

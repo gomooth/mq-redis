@@ -71,12 +71,9 @@ func (s *requeueRetryStrategy) SetTimeout(d time.Duration) {
 
 func (s *requeueRetryStrategy) OnMessage(ctx context.Context, queue string, data []byte) error {
 	msg := types.NewRedisMessage(queue, data)
-	err := s.inner.OnMessage(ctx, msg, s.handler.Handle)
-	// 兼容旧行为：上下文取消时返回错误，其他情况返回 nil
-	if err != nil && ctx.Err() != nil {
-		return err
-	}
-	return nil
+	// 透传内核判定：nil = 消费完成（成功、再入队成功或安置成功），
+	// 非 nil = 未完成（上下文取消或安置失败），消费循环据此决定是否清理 backup
+	return s.inner.OnMessage(ctx, msg, s.handler.Handle)
 }
 
 // Close 停止 AttemptTracker 的后台清理 goroutine
