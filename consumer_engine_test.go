@@ -587,3 +587,44 @@ func TestConsumer_SettleFailureLoggedToEngineLogger(t *testing.T) {
 
 	assert.Contains(t, logBuf.String(), "settle-log-queue", "引擎 logger 应收到安置失败日志（含队列名）")
 }
+
+func TestConsumerHandlerPanicLoopRecovers(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	var calls atomic.Int32
+
+	consumer := NewConsumer(WithAddr(mr.Addr()),
+		WithConsumer("panic-queue", types.FuncHandler(func(ctx context.Context, msg types.Message) error {
+			if calls.Add(1) == 1 {
+				panic("handler panic")
+			}
+			return nil
+		})),
+		WithEmptyQueueSleep(50*time.Millisecond),
+		WithMaxRetry(0),
+	)
+
+	ctx := context.Background()
+	err := consumer.Start(ctx)
+	require.NoError(t, err)
+
+	client := miniredisClientForEngine(t, mr)
+	err = client.LPush(ctx, "queue:panic-queue", "msg1", "msg2").Err()
+	require.NoError(t, err)
+
+	// 首条消息触发 handler panic：消息级 recover 落日志后上抛，消费循环应
+	// 经自愈重启恢复并消费次条（不再静默停摆）
+	start := time.Now()
+	for calls.Load() < 2 {
+		if time.Since(start) > 5*time.Second {
+			t.Fatalf("timeout waiting for loop recovery, calls: %d", calls.Load())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = consumer.Shutdown(shutdownCtx)
+	assert.NoError(t, err)
+}
