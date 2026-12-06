@@ -31,6 +31,33 @@ func TestNewConsumer(t *testing.T) {
 	assert.Equal(t, uint(1), consumer.Count())
 }
 
+// TestRegisterInvalidArgsReturnsError 注册参数非法（空队列名/nil handler）
+// 应显式返回 error，而非仅记日志静默丢弃（对齐 IConsumeServer 契约与 kafka 引擎）。
+func TestRegisterInvalidArgsReturnsError(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+
+	handler := types.FuncHandler(func(ctx context.Context, msg types.Message) error {
+		return nil
+	})
+
+	t.Run("empty queue", func(t *testing.T) {
+		consumer := NewConsumer(WithAddr(mr.Addr()))
+		err := consumer.Register("", handler)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "queue")
+		assert.Equal(t, uint(0), consumer.Count())
+	})
+
+	t.Run("nil handler", func(t *testing.T) {
+		consumer := NewConsumer(WithAddr(mr.Addr()))
+		err := consumer.Register("q1", nil)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "handler")
+		assert.Equal(t, uint(0), consumer.Count())
+	})
+}
+
 func TestConsumer_StartShutdown(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()
