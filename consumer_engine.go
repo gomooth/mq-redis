@@ -58,9 +58,11 @@ func newConsumerEngine(addr string, cfg *consumerConfig) *consumerEngine {
 		opt:  cfg,
 	}
 
-	// 预注册配置中的消费者
+	// 预注册配置中的消费者（非法项记日志跳过，构造不因单项失败中断）
 	for _, reg := range cfg.consumers {
-		eng.createRegistration(reg.Queue, reg.Handler)
+		if err := eng.createRegistration(reg.Queue, reg.Handler); err != nil {
+			logger.Error("failed to create consumer registration", "queue", reg.Queue, "error", err)
+		}
 	}
 
 	return eng
@@ -80,8 +82,7 @@ func (e *consumerEngine) Register(queue string, handler types.IHandler, opts ...
 		return xerror.NewXCode(mq.ErrMQConsume, "redis does not support WithGroup option")
 	}
 
-	e.createRegistration(queue, handler)
-	return nil
+	return e.createRegistration(queue, handler)
 }
 
 func (e *consumerEngine) Count() uint {
@@ -90,14 +91,12 @@ func (e *consumerEngine) Count() uint {
 	return uint(len(e.registrations))
 }
 
-func (e *consumerEngine) createRegistration(queueName string, handler types.IHandler) {
+func (e *consumerEngine) createRegistration(queueName string, handler types.IHandler) error {
 	if len(queueName) == 0 {
-		e.Logger.Error("queue name must not be empty")
-		return
+		return xerror.NewXCode(mq.ErrMQConsume, "queue 不能为空")
 	}
 	if handler == nil {
-		e.Logger.Error("handler must not be nil", "queue", queueName)
-		return
+		return xerror.NewXCode(mq.ErrMQConsume, "handler 不能为 nil")
 	}
 
 	// 创建 Redis 客户端
@@ -151,6 +150,7 @@ func (e *consumerEngine) createRegistration(queueName string, handler types.IHan
 		client:    client,
 		strategy:  strategy,
 	})
+	return nil
 }
 
 func (e *consumerEngine) Start(ctx context.Context) error {
