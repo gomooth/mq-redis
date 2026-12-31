@@ -6,7 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/alicebob/miniredis/v2 v2.41.0
-	github.com/gomooth/framework v0.5.2
+	github.com/gomooth/framework v0.5.7
 	github.com/gomooth/mq v0.9.2
 	github.com/gomooth/xerror v0.2.0
 	github.com/redis/go-redis/v9 v9.24.1
